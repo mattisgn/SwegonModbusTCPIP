@@ -1,92 +1,73 @@
-"""Select platform for Swegon Modbus integration."""
+"""Select entity for Swegon operating mode."""
 from __future__ import annotations
-
-import logging
-from typing import Any
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import DOMAIN
-from .const import DEFAULT_PORT, SENSOR_OPERATING_MODE_STATUS
+from .const import DOMAIN, MODEL_CASA, MODELS
+from .coordinator import SwegonDataUpdateCoordinator
 
-_LOGGER = logging.getLogger(__name__)
-
-OPERATING_MODES = ["Stopped", "Away", "Home", "Boost", "Travelling"]
-MODE_MAP = {
-    "Stopped": 0,
-    "Away": 1,
-    "Home": 2,
-    "Boost": 3,
-    "Travelling": 4,
+GOLD_LABELS: dict[int, str] = {
+    0: "Auto (Tidkanal)",
+    1: "Totalstopp",
+    2: "Lågfart",
+    3: "Högfart (Forcering)",
+    4: "Normalstopp",
+    5: "Förlängt normalstopp",
 }
-REVERSE_MODE_MAP = {v: k for k, v in MODE_MAP.items()}
+
+CASA_LABELS: dict[int, str] = {
+    0: "Stopp",
+    1: "Borta (Låg)",
+    2: "Hemma (Normal)",
+    3: "Forcering (Boost)",
+    4: "Resa",
+}
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up Swegon Modbus select from a config entry."""
-    host = entry.data[CONF_HOST]
-    port = entry.data.get(CONF_PORT, DEFAULT_PORT)
-    name = entry.data[CONF_NAME]
-
-    entities = [
-        SwegonModbusSelect(
-            name="Operating Mode",
-            unique_id="swegon_operating_mode_select",
-            address=SENSOR_OPERATING_MODE_STATUS,
-            options=OPERATING_MODES,
-            entry_id=entry.entry_id,
-            host=host,
-            port=port,
-        ),
-    ]
-
-    async_add_entities(entities)
+    """Set up Swegon mode select."""
+    coordinator: SwegonDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    async_add_entities([SwegonModeSelect(coordinator)])
 
 
-class SwegonModbusSelect(SelectEntity):
-    """Representation of a Swegon Modbus select entity."""
+class SwegonModeSelect(CoordinatorEntity[SwegonDataUpdateCoordinator], SelectEntity):
+    """Select entity for controlling Swegon ventilation mode."""
 
-    def __init__(
-        self,
-        name: str,
-        unique_id: str,
-        address: int,
-        options: list[str],
-        entry_id: str = "",
-        host: str = "",
-        port: int = 502,
-    ) -> None:
-        """Initialize the select."""
-        self._attr_name = f"Swegon {name}"
-        self._attr_unique_id = unique_id
-        self._attr_options = options
-        self.address = address
-        self.entry_id = entry_id
-        self.host = host
-        self.port = port
-        self._attr_current_option = None
+    _attr_has_entity_name = True
+    _attr_name = "Driftläge"
+    _attr_icon = "mdi:fan-auto"
 
-    @property
-    def device_info(self) -> DeviceInfo:
-        """Return device info."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"{self.host}_{self.port}")},
-            name="Swegon Modbus",
+    def __init__(self, coordinator: SwegonDataUpdateCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.entry.entry_id}_operation_mode"
+        self._map = CASA_LABELS if coordinator.model == MODEL_CASA else GOLD_LABELS
+        self._rev = {v: k for k, v in self._map.items()}
+        self._attr_options = list(self._map.values())
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, coordinator.entry.entry_id)},
+            name=coordinator.device_name,
             manufacturer="Swegon",
-            model="CASA R5H SCB 3.0",
+            model=MODELS.get(coordinator.model, coordinator.model),
         )
 
-    async def async_select_option(self, option: str) -> None:
-        """Change the selected option."""
-        self._attr_current_option = option
+    @property
+    def current_option(self) -> str | None:
+        raw = self.coordinator.data.get("comm_operation_level")
+        if raw is None:
+            return None
+        return self._map.get(int(raw))
 
-    async def async_update(self) -> None:
-        """Update the select value from Modbus."""
-        pass
+    async def async_select_option(self, option: str) -> None:
+        if option in self._rev:
+            await self.coordinator.async_write_register_value(
+                "comm_operation_level", float(self._rev[option])
+            )

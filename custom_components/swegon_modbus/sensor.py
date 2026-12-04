@@ -1,216 +1,258 @@
-"""Sensor platform for Swegon Modbus integration."""
+"""Sensors for Swegon GOLD and CASA (temperatures, flows, efficiency, heat recovery)."""
 from __future__ import annotations
 
-import logging
-from typing import Any
+from dataclasses import dataclass
 
-from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT, UnitOfTemperature
+from homeassistant.const import (
+    CONCENTRATION_PARTS_PER_MILLION,
+    PERCENTAGE,
+    REVOLUTIONS_PER_MINUTE,
+    UnitOfPower,
+    UnitOfPressure,
+    UnitOfTemperature,
+    UnitOfVolumeFlowRate,
+)
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import DOMAIN
-from .const import (
-    DEFAULT_PORT,
-    SENSOR_FRESH_AIR_TEMP,
-    SENSOR_SUPPLY_AIR_TEMP,
-    SENSOR_EXTRACT_AIR_TEMP,
-    SENSOR_EXHAUST_AIR_TEMP,
-    SENSOR_SUPPLY_FAN_RPM,
-    SENSOR_EXHAUST_FAN_RPM,
-    SENSOR_ROTOR_RPM,
-    SENSOR_OPERATING_MODE_STATUS,
-    SENSOR_FILTER_GUARD,
-    SENSOR_TEMP_SETPOINT,
+from .const import DOMAIN, GOLD_OPERATION_LEVEL_TEXT, MODELS
+from .coordinator import SwegonDataUpdateCoordinator
+
+
+@dataclass(frozen=True, kw_only=True)
+class SwegonSensorDescription(SensorEntityDescription):
+    """Describes a Swegon sensor."""
+
+    always_create: bool = False
+
+
+FLOW_UNIT = (
+    UnitOfVolumeFlowRate.LITERS_PER_SECOND
+    if hasattr(UnitOfVolumeFlowRate, "LITERS_PER_SECOND")
+    else "l/s"
 )
 
-_LOGGER = logging.getLogger(__name__)
+SENSORS: tuple[SwegonSensorDescription, ...] = (
+    SwegonSensorDescription(
+        key="outdoor_temp",
+        name="Utetemperatur",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        always_create=True,
+    ),
+    SwegonSensorDescription(
+        key="sa_temp",
+        name="Tilluftstemperatur",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        always_create=True,
+    ),
+    SwegonSensorDescription(
+        key="sa_temp_before_reheat",
+        name="Tilluft före eftervärmare",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    SwegonSensorDescription(
+        key="ea_temp",
+        name="Frånluftstemperatur",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        always_create=True,
+    ),
+    SwegonSensorDescription(
+        key="exhaust_temp",
+        name="Avluftstemperatur",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        always_create=True,
+    ),
+    SwegonSensorDescription(
+        key="room_temp",
+        name="Rumstemperatur",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    SwegonSensorDescription(
+        key="temp_lift",
+        name="Temperaturhöjning värmeväxlare",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:thermometer-chevron-up",
+        always_create=True,
+    ),
+    SwegonSensorDescription(
+        key="hx_efficiency",
+        name="Verkningsgrad",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:leaf-circle-outline",
+        always_create=True,
+    ),
+    SwegonSensorDescription(
+        key="heat_recovery_power",
+        name="Återvunnen värmeeffekt",
+        native_unit_of_measurement=UnitOfPower.WATT,
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:fire-circle",
+        always_create=True,
+    ),
+    SwegonSensorDescription(
+        key="sa_airflow",
+        name="Tilluftsflöde",
+        native_unit_of_measurement=FLOW_UNIT,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:weather-windy",
+        always_create=True,
+    ),
+    SwegonSensorDescription(
+        key="ea_airflow",
+        name="Frånluftsflöde",
+        native_unit_of_measurement=FLOW_UNIT,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:weather-windy",
+    ),
+    SwegonSensorDescription(
+        key="sa_fan_level",
+        name="Tilluftsfläkt",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:fan",
+    ),
+    SwegonSensorDescription(
+        key="ea_fan_level",
+        name="Frånluftsfläkt",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:fan",
+    ),
+    SwegonSensorDescription(
+        key="sa_fan_rpm",
+        name="Tilluftsfläkt varvtal",
+        native_unit_of_measurement=REVOLUTIONS_PER_MINUTE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:fan-chevron-up",
+    ),
+    SwegonSensorDescription(
+        key="ea_fan_rpm",
+        name="Frånluftsfläkt varvtal",
+        native_unit_of_measurement=REVOLUTIONS_PER_MINUTE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:fan-chevron-down",
+    ),
+    SwegonSensorDescription(
+        key="sa_filter_pressure",
+        name="Filtertryck tilluft",
+        native_unit_of_measurement=UnitOfPressure.PA,
+        device_class=SensorDeviceClass.PRESSURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:air-filter",
+    ),
+    SwegonSensorDescription(
+        key="ea_filter_pressure",
+        name="Filtertryck frånluft",
+        native_unit_of_measurement=UnitOfPressure.PA,
+        device_class=SensorDeviceClass.PRESSURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:air-filter",
+    ),
+    SwegonSensorDescription(
+        key="hx_output",
+        name="Värmeväxlare styrsignal",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:autorenew",
+    ),
+    SwegonSensorDescription(
+        key="reheat_regulator",
+        name="Eftervärme styrsignal",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:radiator",
+    ),
+    SwegonSensorDescription(
+        key="sfp",
+        name="SFP-tal",
+        native_unit_of_measurement="kW/(m³/s)",
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:lightning-bolt-outline",
+    ),
+    SwegonSensorDescription(
+        key="ea_humidity",
+        name="Relativ luftfuktighet",
+        native_unit_of_measurement=PERCENTAGE,
+        device_class=SensorDeviceClass.HUMIDITY,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    SwegonSensorDescription(
+        key="co2_level",
+        name="Koldioxidhalt",
+        native_unit_of_measurement=CONCENTRATION_PARTS_PER_MILLION,
+        device_class=SensorDeviceClass.CO2,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    SwegonSensorDescription(
+        key="operation_level",
+        name="Driftstatus",
+        icon="mdi:information-outline",
+    ),
+)
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up Swegon Modbus sensors from a config entry."""
-    host = entry.data[CONF_HOST]
-    port = entry.data.get(CONF_PORT, DEFAULT_PORT)
-    name = entry.data[CONF_NAME]
-
-    entities = []
-
-    # Temperature sensors
-    entities.append(
-        SwegonModbusSensor(
-            name="Fresh Air Temp",
-            unique_id="swegon_fresh_air_temp",
-            address=SENSOR_FRESH_AIR_TEMP,
-            scale=0.1,
-            unit=UnitOfTemperature.CELSIUS,
-            device_class=SensorDeviceClass.TEMPERATURE,
-            entry_id=entry.entry_id,
-            host=host,
-            port=port,
-        )
-    )
-    entities.append(
-        SwegonModbusSensor(
-            name="Supply Air Temp",
-            unique_id="swegon_supply_air_temp",
-            address=SENSOR_SUPPLY_AIR_TEMP,
-            scale=0.1,
-            unit=UnitOfTemperature.CELSIUS,
-            device_class=SensorDeviceClass.TEMPERATURE,
-            entry_id=entry.entry_id,
-            host=host,
-            port=port,
-        )
-    )
-    entities.append(
-        SwegonModbusSensor(
-            name="Extract Air Temp",
-            unique_id="swegon_extract_air_temp",
-            address=SENSOR_EXTRACT_AIR_TEMP,
-            scale=0.1,
-            unit=UnitOfTemperature.CELSIUS,
-            device_class=SensorDeviceClass.TEMPERATURE,
-            entry_id=entry.entry_id,
-            host=host,
-            port=port,
-        )
-    )
-    entities.append(
-        SwegonModbusSensor(
-            name="Exhaust Air Temp",
-            unique_id="swegon_exhaust_air_temp",
-            address=SENSOR_EXHAUST_AIR_TEMP,
-            scale=0.1,
-            unit=UnitOfTemperature.CELSIUS,
-            device_class=SensorDeviceClass.TEMPERATURE,
-            entry_id=entry.entry_id,
-            host=host,
-            port=port,
-        )
-    )
-
-    # RPM sensors
-    entities.append(
-        SwegonModbusSensor(
-            name="Supply Fan RPM",
-            unique_id="swegon_supply_fan_rpm",
-            address=SENSOR_SUPPLY_FAN_RPM,
-            scale=1,
-            unit="rpm",
-            entry_id=entry.entry_id,
-            host=host,
-            port=port,
-        )
-    )
-    entities.append(
-        SwegonModbusSensor(
-            name="Exhaust Fan RPM",
-            unique_id="swegon_exhaust_fan_rpm",
-            address=SENSOR_EXHAUST_FAN_RPM,
-            scale=1,
-            unit="rpm",
-            entry_id=entry.entry_id,
-            host=host,
-            port=port,
-        )
-    )
-    entities.append(
-        SwegonModbusSensor(
-            name="Rotor RPM",
-            unique_id="swegon_rotor_rpm",
-            address=SENSOR_ROTOR_RPM,
-            scale=1,
-            unit="rpm",
-            entry_id=entry.entry_id,
-            host=host,
-            port=port,
-        )
-    )
-
-    # Status sensors
-    entities.append(
-        SwegonModbusSensor(
-            name="Operating Mode Status",
-            unique_id="swegon_operating_mode_status",
-            address=SENSOR_OPERATING_MODE_STATUS,
-            scale=1,
-            entry_id=entry.entry_id,
-            host=host,
-            port=port,
-        )
-    )
-    entities.append(
-        SwegonModbusSensor(
-            name="Filter Guard Info",
-            unique_id="swegon_filter_guard",
-            address=SENSOR_FILTER_GUARD,
-            scale=1,
-            entry_id=entry.entry_id,
-            host=host,
-            port=port,
-        )
-    )
-    entities.append(
-        SwegonModbusSensor(
-            name="Temperature Setpoint",
-            unique_id="swegon_temp_setpoint",
-            address=SENSOR_TEMP_SETPOINT,
-            scale=0.1,
-            unit=UnitOfTemperature.CELSIUS,
-            device_class=SensorDeviceClass.TEMPERATURE,
-            entry_id=entry.entry_id,
-            host=host,
-            port=port,
-            is_holding=True,
-        )
-    )
-
+    """Set up Swegon sensors."""
+    coordinator: SwegonDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    entities: list[SwegonSensorEntity] = []
+    for desc in SENSORS:
+        if desc.always_create or desc.key in coordinator.data:
+            entities.append(SwegonSensorEntity(coordinator, desc))
     async_add_entities(entities)
 
 
-class SwegonModbusSensor(SensorEntity):
+class SwegonSensorEntity(CoordinatorEntity[SwegonDataUpdateCoordinator], SensorEntity):
     """Representation of a Swegon Modbus sensor."""
+
+    _attr_has_entity_name = True
 
     def __init__(
         self,
-        name: str,
-        unique_id: str,
-        address: int,
-        scale: float = 1,
-        unit: str | None = None,
-        device_class: SensorDeviceClass | None = None,
-        entry_id: str = "",
-        host: str = "",
-        port: int = 502,
-        is_holding: bool = False,
+        coordinator: SwegonDataUpdateCoordinator,
+        description: SwegonSensorDescription,
     ) -> None:
-        """Initialize the sensor."""
-        self._attr_name = f"Swegon {name}"
-        self._attr_unique_id = unique_id
-        self._attr_native_unit_of_measurement = unit
-        self._attr_device_class = device_class
-        self.address = address
-        self.scale = scale
-        self.entry_id = entry_id
-        self.is_holding = is_holding
-        self.host = host
-        self.port = port
-        self._attr_native_value = None
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        """Return device info."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"{self.host}_{self.port}")},
-            name="Swegon Modbus",
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._attr_unique_id = f"{coordinator.entry.entry_id}_{description.key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, coordinator.entry.entry_id)},
+            name=coordinator.device_name,
             manufacturer="Swegon",
-            model="CASA R5H SCB 3.0",
+            model=MODELS.get(coordinator.model, coordinator.model),
         )
 
-    async def async_update(self) -> None:
-        """Update the sensor value from Modbus."""
-        self._attr_native_value = None
+    @property
+    def native_value(self) -> float | int | str | None:
+        val = self.coordinator.data.get(self.entity_description.key)
+        if self.entity_description.key == "operation_level" and val is not None:
+            return GOLD_OPERATION_LEVEL_TEXT.get(int(val), f"Kod {val}")
+        return val

@@ -1,91 +1,102 @@
-"""Number platform for Swegon Modbus integration."""
+"""Number entities for Swegon setpoints (temperature and airflow)."""
 from __future__ import annotations
 
-import logging
-from typing import Any
+from dataclasses import dataclass
 
-from homeassistant.components.number import NumberEntity, NumberMode
-from homeassistant.const import UnitOfTemperature, CONF_HOST, CONF_NAME, CONF_PORT
+from homeassistant.components.number import (
+    NumberDeviceClass,
+    NumberEntity,
+    NumberEntityDescription,
+    NumberMode,
+)
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import DOMAIN
-from .const import DEFAULT_PORT, SENSOR_TEMP_SETPOINT
+from .const import DOMAIN, MODEL_CASA, MODELS
+from .coordinator import SwegonDataUpdateCoordinator
 
-_LOGGER = logging.getLogger(__name__)
+
+@dataclass(frozen=True, kw_only=True)
+class SwegonNumberDescription(NumberEntityDescription):
+    """Number description."""
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up Swegon Modbus number from a config entry."""
-    host = entry.data[CONF_HOST]
-    port = entry.data.get(CONF_PORT, DEFAULT_PORT)
-    name = entry.data[CONF_NAME]
+    """Set up writable number entities."""
+    coordinator: SwegonDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    is_casa = coordinator.model == MODEL_CASA
 
-    entities = [
-        SwegonModbusNumber(
-            name="Temperature Setpoint",
-            unique_id="swegon_temp_setpoint_number",
-            address=SENSOR_TEMP_SETPOINT,
-            min_value=13,
-            max_value=25,
-            step=1,
-            entry_id=entry.entry_id,
-            host=host,
-            port=port,
+    descriptions: list[SwegonNumberDescription] = [
+        SwegonNumberDescription(
+            key="target_temp_setpoint",
+            name="Temperaturbörvärde",
+            native_min_value=16.0 if is_casa else 12.0,
+            native_max_value=25.0 if is_casa else 30.0,
+            native_step=1.0 if is_casa else 0.5,
+            native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+            device_class=NumberDeviceClass.TEMPERATURE,
+            mode=NumberMode.BOX,
         ),
     ]
 
-    async_add_entities(entities)
+    if not is_casa:
+        for key, title in (
+            ("sa_low_airflow_sp", "Tilluft lågfart börvärde"),
+            ("ea_low_airflow_sp", "Frånluft lågfart börvärde"),
+            ("sa_high_airflow_sp", "Tilluft högfart börvärde"),
+            ("ea_high_airflow_sp", "Frånluft högfart börvärde"),
+        ):
+            if key in coordinator.data:
+                descriptions.append(
+                    SwegonNumberDescription(
+                        key=key,
+                        name=title,
+                        native_min_value=10.0,
+                        native_max_value=5000.0,
+                        native_step=1.0,
+                        native_unit_of_measurement="l/s",
+                        icon="mdi:tune-vertical",
+                        mode=NumberMode.BOX,
+                    )
+                )
+
+    async_add_entities([SwegonNumberEntity(coordinator, d) for d in descriptions])
 
 
-class SwegonModbusNumber(NumberEntity):
-    """Representation of a Swegon Modbus number entity."""
+class SwegonNumberEntity(CoordinatorEntity[SwegonDataUpdateCoordinator], NumberEntity):
+    """Writable Swegon setpoint entity."""
 
-    _attr_mode = NumberMode.BOX
+    _attr_has_entity_name = True
 
     def __init__(
         self,
-        name: str,
-        unique_id: str,
-        address: int,
-        min_value: float = 0,
-        max_value: float = 100,
-        step: float = 1,
-        entry_id: str = "",
-        host: str = "",
-        port: int = 502,
+        coordinator: SwegonDataUpdateCoordinator,
+        description: SwegonNumberDescription,
     ) -> None:
-        """Initialize the number."""
-        self._attr_name = f"Swegon {name}"
-        self._attr_unique_id = unique_id
-        self._attr_native_min_value = min_value
-        self._attr_native_max_value = max_value
-        self._attr_native_step = step
-        self._attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
-        self.address = address
-        self.entry_id = entry_id
-        self.host = host
-        self.port = port
-        self._attr_native_value = None
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        """Return device info."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"{self.host}_{self.port}")},
-            name="Swegon Modbus",
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._attr_unique_id = f"{coordinator.entry.entry_id}_{description.key}_num"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, coordinator.entry.entry_id)},
+            name=coordinator.device_name,
             manufacturer="Swegon",
-            model="CASA R5H SCB 3.0",
+            model=MODELS.get(coordinator.model, coordinator.model),
         )
 
-    async def async_set_native_value(self, value: float) -> None:
-        """Set the value."""
-        self._attr_native_value = value
+    @property
+    def native_value(self) -> float | None:
+        val = self.coordinator.data.get(self.entity_description.key)
+        return float(val) if val is not None else None
 
-    async def async_update(self) -> None:
-        """Update the number value from Modbus."""
-        pass
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.async_write_register_value(
+            self.entity_description.key, value
+        )
