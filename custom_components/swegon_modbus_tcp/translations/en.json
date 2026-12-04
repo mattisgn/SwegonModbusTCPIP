@@ -1,0 +1,53 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Swegon Modbus (RTU / TCP)",
+        "description": "Standalone FTX / HRV Modbus integration for Swegon CASA Smart SCB 3.0/3.1+ (e.g., CASA R5-H) and Swegon GOLD. Modbus RTU over TCP/IP is selected by default.",
+        "data": {
+          "name": "Device Name",
+          "model": "Unit Model",
+          "host": "Gateway / Unit IP Address",
+          "port": "Port (typically 502 or 8899)",
+          "protocol": "Protocol (Default: Modbus RTU)",
+          "slave_id": "Modbus Slave ID (default 1)",
+          "outdoor_temp_scale": "Fresh Air Temperature Decimal Scale (3x6201)",
+          "scan_interval": "Scan Interval (seconds)"
+        }
+      }
+    },
+    "error": {
+      "tcp_refused": "TCP connection refused! Check gateway port (e.g., 502 or 8899) and ensure no other Modbus integration is holding the socket.",
+      "tcp_timeout": "Network timeout reaching IP address. Check IP, port, and network routing.",
+      "serial_no_response": "TCP connected to gateway, but Swegon unit did not reply on RS485. Check baudrate (38400 8N1), A/B wiring, and disable Smart Access.",
+      "modbus_exception": "Unit replied with a Modbus exception. Check selected model and Slave ID.",
+      "cannot_connect": "Failed to connect or read register from unit."
+    },
+    "abort": {
+      "already_configured": "This Swegon Modbus device is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Swegon Modbus (RTU / TCP) Options",
+        "data": {
+          "model": "Unit Model",
+          "host": "IP Address / Hostname",
+          "port": "Port",
+          "protocol": "Protocol (Default: Modbus RTU)",
+          "slave_id": "Modbus Slave ID",
+          "outdoor_temp_scale": "Fresh Air Temperature Decimal Scale",
+          "scan_interval": "Scan Interval (seconds)"
+        }
+      }
+    },
+    "error": {
+      "tcp_refused": "TCP connection refused on this port.",
+      "tcp_timeout": "Network timeout reaching IP address.",
+      "serial_no_response": "Gateway TCP connected, but no RS485 response from unit.",
+      "modbus_exception": "Unit rejected register address.",
+      "cannot_connect": "Failed to connect to unit."
+    }
+  }
+}
