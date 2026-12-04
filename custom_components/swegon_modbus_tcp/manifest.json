@@ -1,0 +1,15 @@
+{
+  "domain": "swegon_modbus_tcp",
+  "name": "Swegon Modbus TCP/IP",
+  "codeowners": [
+    "@mattisgn"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/mattisgn/SwegonModbusTCPIP",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/mattisgn/SwegonModbusTCPIP/issues",
+  "requirements": [
+    "pymodbus>=3.6.0"
+  ],
+  "version": "2.1.0"
+}
