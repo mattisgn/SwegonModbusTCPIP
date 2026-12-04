@@ -1,81 +1,29 @@
-# SwegonModbusTCPIP
+# Swegon Modbus TCP/IP & RTU-over-TCP för Home Assistant
 
-Home Assistant custom component for Swegon CASA R5H (SCB 3.0) over Modbus TCP/IP.
+Fristående Home Assistant-integration för **Swegon GOLD (RX, PX, CX, SD – Generation E/F)** och **Swegon CASA (R3/R4/R5/R7/R15/W-serien)**.
 
-This integration provides sensors, switches, select dropdowns, and number controls to monitor and control Swegon ventilation units via Modbus TCP protocol entirely through the Home Assistant UI.
+Integrationen kräver **inte** Home Assistants inbyggda `modbus`-integration, utan kommunicerar direkt via `pymodbus` med inbyggd request-låsning (`asyncio.Lock`) så att RS485-bryggor inte krockar vid samtidiga läsningar och skrivningar.
+
+## Funktioner
+
+- **UI Config Flow & Options Flow**: Välj aggregatmodell, IP-adress, port, Slave-ID och protokoll direkt i gränssnittet:
+  - **Modbus TCP/IP (Standard)** – för Swegon GOLD IQlogic direkt på Ethernet (port 502) eller Modbus TCP-gateways.
+  - **Modbus RTU över TCP/IP** – för RS485-till-Ethernet/WiFi-omvandlare (t.ex. USR-W610 / Elfin EW11 kopplad mot stift 1 = A och stift 2 = B i RJ45/SEC-porten, 19200 eller 38400 bps, 8N1/8E1).
+  - **Modbus över UDP / RTU över UDP**.
+- **Fixad decimalskalning för utetemperatur och börvärde**:
+  - Löser skalningskonflikten där mätt temperatur (`0,1 °C` på CASA `6200` respektive `0,01 °C` på GOLD `3x0073`) och börvärde (`1 °C` på CASA `5100` respektive `0,01 °C` på GOLD `4x0132`) har olika decimalplatser.
+  - Möjlighet att i inställningarna överstyra utetemperaturens decimalformat (`Automatisk`, `0.01 °C`, `0.1 °C` eller `1 °C`).
+- **Automatisk beräkning av värmeåtervinning**:
+  - Exponerar verkningsgrad (%), temperaturhöjning i värmeväxlaren (°C) och återvunnen värmeeffekt (W) – både från inbyggda energiregister på GOLD (`3x0723`/`3x0724`) och termodynamiskt beräknat utifrån flöde och temperaturlyft.
 
 ## Installation
 
-### Via HACS
+### Via HACS (Custom Repository)
+1. Öppna **HACS → Integrationer → Anpassade förråd (Custom repositories)**.
+2. Lägg till `https://github.com/mattisgn/SwegonModbusTCPIP` med kategori **Integration**.
+3. Installera **Swegon Modbus** och starta om Home Assistant.
+4. Gå till **Inställningar → Enheter och tjänster → Lägg till integration → Swegon Modbus**.
 
-1. In Home Assistant, go to **HACS** → **Integrations**
-2. Click the three dots menu (⋯) → **Custom repositories**
-3. Add repository: `https://github.com/mattisgn/SwegonModbusTCPIP`
-4. Select category: **Integration**
-5. Click **Install**
-6. Restart Home Assistant
-
-### Manual Installation
-
-Copy the `custom_components/swegon_modbus/` directory to your Home Assistant `custom_components/` folder:
-
-```
-~/.homeassistant/custom_components/swegon_modbus/
-```
-
-## Configuration
-
-1. Go to Home Assistant **Settings** → **Devices & Services** → **Integrations**
-2. Click **Create Integration** or the **+** button
-3. Search for "Swegon Modbus TCP/IP"
-4. Fill in the configuration:
-   - **Name**: Display name for your Swegon unit (default: "Swegon CASA")
-   - **Host**: IP address of your Swegon CASA unit (e.g., `192.168.1.111`)
-   - **Port**: Modbus TCP port (default: `502`)
-5. Click **Create**
-6. Restart Home Assistant
-
-## Features
-
-### Sensors (Read-Only)
-- **Temperatures**: Fresh air, supply, extract, and exhaust air temperatures (°C)
-- **Fan Speeds**: Supply and exhaust fan RPM
-- **Rotor Speed**: Rotary heat exchanger RPM (R5H models)
-- **Status**: Operating mode status, filter guard information
-- **Setpoint Readback**: Current temperature setpoint (°C)
-
-### Switches (On/Off Control)
-- **Smart Mode**: Enable/disable smart ventilation control
-- **Fireplace Mode**: Toggle fireplace ventilation boost
-
-### Select (Multiple Options)
-- **Operating Mode**: Select from Stopped, Away, Home, Boost, or Travelling
-
-### Number (Adjustable Values)
-- **Temperature Setpoint**: Adjust target temperature (13–25°C)
-
-## Register Addressing
-
-All register addresses follow the Swegon SCB 3.0 commissioning record with zero-based Modbus addressing:
-- **Input Registers (3x)**: Offset by -1 (e.g., 3x6201 → address 6200)
-- **Holding Registers (4x)**: Offset by -1 (e.g., 4x5101 → address 5100)
-
-## Notes
-
-- Ensure your Swegon unit is accessible on your network and configured for Modbus TCP on port 502
-- Register addresses are based on Swegon CASA Smart SCB 3.0 specifications
-- Temperature values are scaled by 0.1 (e.g., Modbus value 215 = 21.5°C)
-- Setpoint write values are scaled by 10 (e.g., 21.5°C = 215)
-
-## Requirements
-
-- Home Assistant 2023.1.0 or later
-- `pymodbus>=3.1.0`
-
-## License
-
-MIT
-
-## Credits
-
-Adapted from [Ztaeyn/HomeAssistant-VTR-Modbus](https://github.com/Ztaeyn/HomeAssistant-VTR-Modbus)
+### Manuell installation
+1. Kopiera mappen `custom_components/swegon_modbus` till `/config/custom_components/swegon_modbus` i Home Assistant.
+2. Starta om Home Assistant och lägg till **Swegon Modbus** under **Enheter och tjänster**.
