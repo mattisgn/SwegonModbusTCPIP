@@ -1,0 +1,95 @@
+{
+  "entity": {
+    "climate": {
+      "hrv": {
+        "default": "mdi:hvac"
+      }
+    },
+    "sensor": {
+      "fresh_air_temp": {
+        "default": "mdi:sun-thermometer-outline"
+      },
+      "supply_temp": {
+        "default": "mdi:home-thermometer-outline"
+      },
+      "supply_before_reheater_temp": {
+        "default": "mdi:thermometer-lines"
+      },
+      "extract_temp": {
+        "default": "mdi:thermometer"
+      },
+      "exhaust_temp": {
+        "default": "mdi:thermometer-chevron-down"
+      },
+      "temp_lift": {
+        "default": "mdi:thermometer-chevron-up"
+      },
+      "hx_efficiency": {
+        "default": "mdi:leaf-circle-outline"
+      },
+      "heat_recovery_power": {
+        "default": "mdi:fire-circle"
+      },
+      "supply_airflow": {
+        "default": "mdi:weather-windy"
+      },
+      "exhaust_airflow": {
+        "default": "mdi:weather-windy"
+      },
+      "supply_fan_speed": {
+        "default": "mdi:fan"
+      },
+      "exhaust_fan_speed": {
+        "default": "mdi:fan"
+      },
+      "rotor_rpm": {
+        "default": "mdi:rotate-3d-variant"
+      }
+    },
+    "select": {
+      "operating_mode": {
+        "default": "mdi:fan-auto"
+      },
+      "summer_night_cooling_control": {
+        "default": "mdi:weather-night"
+      },
+      "summer_night_cooling_boost_control": {
+        "default": "mdi:weather-night-partly-cloudy"
+      },
+      "auto_rh_control": {
+        "default": "mdi:water-percent"
+      },
+      "auto_aq_control": {
+        "default": "mdi:air-purifier"
+      },
+      "temp_controller_method": {
+        "default": "mdi:thermostat-cog"
+      },
+      "heating_mode": {
+        "default": "mdi:thermometer-lines"
+      }
+    },
+    "switch": {
+      "internal_heater": {
+        "default": "mdi:radiator"
+      },
+      "fireplace": {
+        "default": "mdi:fireplace"
+      },
+      "summer_cooling_hood_damper": {
+        "default": "mdi:stove"
+      }
+    },
+    "button": {
+      "reset_all_info_alarms": {
+        "default": "mdi:bell-cancel-outline"
+      },
+      "confirm_filter_guard": {
+        "default": "mdi:air-filter"
+      },
+      "confirm_service_timer": {
+        "default": "mdi:wrench-check-outline"
+      }
+    }
+  }
+}
